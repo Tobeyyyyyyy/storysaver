@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>StoryKeep: save stories</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#17122b; --surface:#221b3d; --line:#3a3160;
+  --text:#f1eefc; --muted:#aaa2c9;
+  --accent:#ffc857; --ring:#ff6b9a;
+}
+*{box-sizing:border-box;margin:0}
+body{
+  background:var(--bg);color:var(--text);
+  font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+}
+header,main,footer{max-width:720px;margin:0 auto}
+header{padding:20px 0;display:flex;align-items:center;gap:10px;font-weight:700}
+.logo{width:30px;height:30px;border-radius:50%;border:3px dashed var(--ring)}
+h1{font-size:clamp(2rem,8vw,3.2rem);line-height:1.1;margin:32px 0 12px;letter-spacing:-.02em}
+.lead{color:var(--muted);max-width:46ch}
+form{display:flex;gap:8px;margin:28px 0 8px}
+input,button,.btn{font:inherit;min-height:48px;border-radius:12px}
+input{flex:1;min-width:0;padding:0 16px;background:var(--surface);color:var(--text);border:1px solid var(--line)}
+button,.btn{
+  border:0;padding:0 22px;background:var(--accent);color:#241a05;
+  font-weight:700;cursor:pointer;
+}
+button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+#status{min-height:1.6em;color:var(--muted)}
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:16px 0 40px}
+.story{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:8px}
+.story img,.story video,.ph{
+  width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:10px;display:block;
+}
+.ph{background:linear-gradient(160deg,#4b3b86,#a4487a);display:grid;place-items:center}
+.story .btn{width:100%;margin-top:8px;min-height:44px}
+section{border-top:1px solid var(--line);padding:24px 0}
+h2{font-size:1.15rem;margin-bottom:8px}
+ol{padding-left:20px;color:var(--muted)}
+footer{padding:20px 0 32px;color:var(--muted);font-size:.85rem}
+@media (max-width:480px){
+  form{flex-direction:column}
+  input{flex:none;width:100%}
+  #results{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<header><span class="logo" aria-hidden="true"></span>StoryKeep</header>
+
+<main>
+  <h1>Save a story before it disappears</h1>
+  <p class="lead">Enter a public username to see its current stories and download them.</p>
+
+  <form id="form">
+    <input id="user" aria-label="Username" placeholder="Username" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <button id="go">Show stories</button>
+  </form>
+  <p id="status" role="status"></p>
+  <div id="results"></div>
+
+  <section>
+    <h2>How it works</h2>
+    <ol>
+      <li>Type the username, with or without @.</li>
+      <li>Tap “Show stories”.</li>
+      <li>Tap “Download” under the story you want.</li>
+    </ol>
+  </section>
+</main>
+
+<footer>Only save content you have permission to keep. Not affiliated with Instagram.</footer>
+
+<script>
+// Set this to your backend endpoint. Leave empty for demo mode.
+// Expected response: { "stories": [ { "type": "image" | "video", "url": "https://..." } ] }
+const API_URL = "";
+
+const $ = id => document.getElementById(id);
+
+function card(story, user, i) {
+  const el = document.createElement("div");
+  el.className = "story";
+
+  let media;
+  if (!story.url) {
+    media = document.createElement("div");
+    media.className = "ph";
+    media.textContent = "Sample " + (i + 1);
+  } else if (story.type === "video") {
+    media = document.createElement("video");
+    media.src = story.url;
+    media.controls = true;
+    media.playsInline = true;
+  } else {
+    media = document.createElement("img");
+    media.src = story.url;
+    media.alt = "Story " + (i + 1) + " from " + user;
+    media.loading = "lazy";
+  }
+
+  const btn = document.createElement("button");
+  btn.className = "btn";
+  btn.textContent = "Download";
+  btn.onclick = () => download(story, user + "-" + (i + 1));
+
+  el.append(media, btn);
+  return el;
+}
+
+async function download(story, name) {
+  if (!story.url) {
+    $("status").textContent = "This is a sample. Connect a backend to download real files.";
+    return;
+  }
+  try {
+    const res = await fetch(story.url);
+    if (!res.ok) throw new Error();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = name + (story.type === "video" ? ".mp4" : ".jpg");
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch {
+    window.open(story.url, "_blank", "noopener");
+  }
+}
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const user = $("user").value.trim().replace(/^@/, "");
+  $("results").replaceChildren();
+
+  if (!/^[\w.]{1,30}$/.test(user)) {
+    $("status").textContent = "Enter a username using letters, numbers, dots or underscores.";
+    return;
+  }
+
+  $("go").disabled = true;
+  $("status").textContent = "Loading stories…";
+  try {
+    let stories;
+    if (!API_URL) {
+      stories = [{}, {}, {}, {}];
+    } else {
+      const res = await fetch(API_URL + "?username=" + encodeURIComponent(user));
+      if (!res.ok) throw new Error();
+      stories = (await res.json()).stories || [];
+    }
+    $("results").append(...stories.map((s, i) => card(s, user, i)));
+    $("status").textContent = !API_URL ? "Demo mode: showing sample cards."
+      : stories.length ? stories.length + " stories found."
+      : "No public stories right now. Try again later.";
+  } catch {
+    $("status").textContent = "Couldn’t load stories. Check your connection and try again.";
+  } finally {
+    $("go").disabled = false;
+  }
+};
+</script>
+</body>
+</html>
